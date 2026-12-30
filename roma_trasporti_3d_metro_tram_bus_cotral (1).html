@@ -1,0 +1,1769 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Roma Trasporti 3D — Metro, Tram, Bus & Cotral</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  color-scheme:dark;
+  box-sizing:border-box;
+  --l:#f57c00;
+  --bg:#0b0e14e8;
+  --card:#151a24e8;
+  --line:#2b3342;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden;background:#05070a;color:#fff;font:15px Overpass,Arial,sans-serif;touch-action:manipulation;user-select:none}
+canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+
+/* HUD Top */
+#top{
+  position:fixed;left:0;right:0;top:0;z-index:5;
+  padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top,0px));
+  background:linear-gradient(180deg,rgba(8,10,15,.92),rgba(8,10,15,.72));
+  border-bottom:5px solid var(--l);
+  backdrop-filter:blur(8px);
+  display:flex;justify-content:space-between;align-items:flex-start;gap:12px;
+  pointer-events:none;
+}
+#next{font-weight:900;font-size:1.35rem;letter-spacing:.2px;line-height:1.15}
+#info{font-size:.9rem;color:#c9d3e0;margin-top:2px}
+#msg{color:#ffd54a;font-weight:700;font-size:.92rem;min-height:1.25em;margin-top:3px;text-shadow:0 1px 2px #000}
+#badge{
+  background:#1f2735;border:1px solid #394459;border-radius:999px;
+  padding:4px 10px;font-size:.78rem;font-weight:700;white-space:nowrap;color:#e7edf7;
+}
+
+/* HUD Bottom */
+#bot{
+  position:fixed;left:0;right:0;bottom:0;z-index:5;
+  padding:8px 12px;padding-bottom:calc(8px + env(safe-area-inset-bottom,0px));
+  background:linear-gradient(0deg,rgba(8,10,15,.95),rgba(8,10,15,.82));
+  border-top:1px solid #262e3d;
+  backdrop-filter:blur(8px);
+  display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;
+}
+#spd{
+  font-weight:900;font-size:1.45rem;min-width:6.4em;text-align:center;
+  background:#111620;border:1px solid #2d3648;border-radius:8px;padding:7px 10px;
+  color:#ffd54a;
+}
+button{
+  font:700 .88rem Overpass,Arial,sans-serif;
+  background:#222a38;color:#fff;border:1px solid #354155;border-radius:8px;
+  padding:9px 12px;cursor:pointer;transition:.12s transform,.12s background;
+}
+button:hover{background:#2d3749}
+button:active{transform:scale(.96)}
+button:focus-visible{outline:3px solid #ffd54a;outline-offset:1px}
+button.primary{background:var(--l);border-color:rgba(255,255,255,.25);color:#fff}
+button.active{background:#1b7f4b;border-color:#4bd38a}
+
+/* Cab overlay */
+#cab{position:fixed;inset:0;pointer-events:none;z-index:3;display:none}
+#cab i{position:absolute;top:0;bottom:0;width:4.5vw;background:linear-gradient(90deg,#0f1218,#1c212b);transform:skewX(3.5deg);left:-2vw;box-shadow:0 0 25px #000}
+#cab i+i{left:auto;right:-2vw;transform:skewX(-3.5deg);background:linear-gradient(-90deg,#0f1218,#1c212b)}
+#cab b{
+  position:absolute;left:0;right:0;bottom:0;height:21%;
+  background:linear-gradient(#38404d,#14181f 35%,#0b0d11);
+  clip-path:polygon(0 38%,22% 0,78% 0,100% 38%,100% 100%,0 100%);
+  border-top:2px solid #59657a;
+}
+#cab u{
+  position:absolute;left:calc(50% - 46px);bottom:11%;width:92px;height:92px;
+  border-radius:50%;background:radial-gradient(#12161d,#06080b);
+  border:4px solid #7e899c;box-shadow:0 4px 18px rgba(0,0,0,.75);
+}
+#cab u::after{
+  content:'KM/H';position:absolute;left:0;right:0;bottom:16px;text-align:center;
+  font-size:10px;font-weight:900;color:#9aa7bd;letter-spacing:1px;text-decoration:none;
+}
+#cab s{
+  position:absolute;left:42px;top:9px;width:4px;height:36px;border-radius:2px;
+  background:#ff5340;transform-origin:50% 100%;box-shadow:0 0 6px #ff5340;
+}
+#cab.auto i{width:2vw}
+#cab.auto b{height:12%}
+#cab.auto u{bottom:4%}
+
+/* Minimappa */
+canvas#map{
+  position:fixed;right:10px;top:calc(96px + env(safe-area-inset-top,0px));z-index:4;
+  width:min(176px,38vw);height:auto;border-radius:10px;
+  border:1px solid #354054;box-shadow:0 8px 24px rgba(0,0,0,.55);
+  pointer-events:none;
+}
+
+/* Touch pad */
+#pad{
+  display:none;position:fixed;z-index:6;left:12px;bottom:calc(74px + env(safe-area-inset-bottom,0px));
+  grid-template-columns:repeat(3,48px);grid-template-rows:repeat(2,46px);gap:5px;
+}
+#pad button{padding:0;font-size:1.15rem;touch-action:none;background:#161c26cc;border-color:#44526a}
+#pad button[data-k="w"]{grid-column:2;grid-row:1}
+#pad button[data-k="a"]{grid-column:1;grid-row:2}
+#pad button[data-k="s"]{grid-column:2;grid-row:2}
+#pad button[data-k="d"]{grid-column:3;grid-row:2}
+
+/* Menu */
+#menuWrap{
+  position:fixed;inset:0;z-index:20;background:radial-gradient(circle at top,#141c2b,#05070a 70%);
+  display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto;
+}
+#menu{
+  width:100%;max-width:560px;background:#10151fee;border:1px solid #2b3548;
+  border-radius:16px;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.75);
+  display:flex;flex-direction:column;gap:10px;
+}
+/* ... existing code ... -->
+.hint{font-size:.78rem;color:#8f9db3;line-height:1.35}
+
+/* Menu Teletrasporto */
+#tpWrap{
+  position:fixed;inset:0;z-index:25;background:rgba(5,7,12,.78);
+  backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;padding:16px;
+}
+#tpPanel{
+  width:100%;max-width:640px;max-height:86vh;overflow:auto;
+  background:#101621f5;border:1px solid #334157;border-radius:16px;padding:18px;
+  box-shadow:0 20px 60px rgba(0,0,0,.85);display:flex;flex-direction:column;gap:12px;
+}
+#tpPanel h2{margin:0;font-size:1.35rem;display:flex;justify-content:space-between;align-items:center}
+#tpPanel h3{margin:6px 0 4px;font-size:.9rem;color:#93c5fd;text-transform:uppercase;letter-spacing:.6px}
+.tpGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px}
+.tpBtn{
+  text-align:left;padding:10px 12px;border-radius:10px;background:#1a2232;
+  border:1px solid #2e3b52;border-left:5px solid #ffd54a;font-size:.86rem;line-height:1.25;
+}
+.tpBtn:hover{background:#243046}
+.tpBtn small{display:block;color:#a8b5c9;font-size:.74rem;margin-top:2px;font-weight:600}
+
+@media (max-width:640px){
+  #next{font-size:1.1rem}
+  #spd{font-size:1.15rem;min-width:5.5em;padding:6px 8px}
+  button{padding:8px 9px;font-size:.8rem}
+  #cab u{width:76px;height:76px;left:calc(50% - 38px);bottom:12%}
+  #cab s{left:34px;top:8px;height:30px}
+}
+</style>
+</head>
+<body>
+
+<canvas id="gl"></canvas>
+
+<!-- Cabina di guida -->
+<div id="cab"><i></i><i></i><b></b><u><s id="needle"></s></u></div>
+
+<!-- Controlli Touch a schermo -->
+<div id="pad">
+  <button data-k="w" aria-label="Avanti">↑</button>
+  <button data-k="a" aria-label="Sinistra">←</button>
+  <button data-k="s" aria-label="Indietro">↓</button>
+  <button data-k="d" aria-label="Destra">→</button>
+</div>
+
+<!-- Minimappa -->
+<canvas id="map" width="360" height="500"></canvas>
+
+<!-- HUD Superiore -->
+<div id="top">
+  <div>
+    <div id="next">Roma Trasporti 3D</div>
+    <div id="info">Scegli una linea o avvia in modalità Open World</div>
+    <div id="msg"></div>
+  </div>
+  <div id="badge">MENU</div>
+</div>
+
+<!-- Barra controlli inferiore -->
+<div id="bot">
+  <span id="spd">0 km/h</span>
+  <button id="dn" title="Frena / Retromarcia">Frena (S)</button>
+  <button id="up" title="Trazione / Accelera">Trazione (W)</button>
+  <button id="door" title="Apri porte metro">Porte (Spazio)</button>
+  <button id="jump" title="Salta (Spazio a piedi)">Salta</button>
+  <button id="walk" class="primary" title="Scendi / Sali / Entra / Esci">Azione (E)</button>
+  <button id="tpBtn" title="Apri menu Teletrasporto (T)">Teletrasporto (T)</button>
+  <button id="run">Corsa: no</button>
+  <button id="horn">Tromba (H)</button>
+  <button id="cam">Vista (C)</button>
+  <button id="back">Menu</button>
+</div>
+
+<!-- Menu Teletrasporto -->
+<div id="tpWrap">
+  <div id="tpPanel">
+    <h2>Teletrasporto Roma <button id="tpClose">Chiudi</button></h2>
+    <div>
+      <h3>Luoghi Iconici Open World</h3>
+      <div class="tpGrid" id="tpLandmarks"></div>
+    </div>
+    <div>
+      <h3>Fermate del Tram</h3>
+      <div class="tpGrid" id="tpTrams"></div>
+    </div>
+    <div>
+      <h3>Linee Metropolitana</h3>
+      <div class="tpGrid" id="tpMetro"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Menu iniziale -->
+<div id="menuWrap">
+  <div id="menu">
+    <h1>Roma Trasporti 3D</h1>
+    <p id="res" class="sub">Guida la Metro (A, B, B1, C, Metromare), cammina nelle stazioni e in superficie a Roma, oppure sali e guida Bus ATAC, Tram e Cotral.</p>
+    <div id="lineList" class="grid"></div>
+    <div class="quickRow">
+      <button id="openWorldBtn" class="primary">Open World: Termini (A piedi + Bus/Tram/Cotral)</button>
+    </div>
+    <div class="hint">
+      <b>Comandi:</b> W/S trazione-freno (o guida), A/D sterzo (bus/Cotral) o spostamento laterale, Spazio porte metro, E scendi/sali dai mezzi o entra/esci dalle stazioni, Shift corsa, H tromba/clacson, C cambia vista, trascina mouse per ruotare camera, rotellina zoom.
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+
+/* ==================== DATI LINEE & STAZIONI ==================== */
+const LINES = {
+  A: {
+    c: '#f57c00', train: 'CAF MA300',
+    s: 'Battistini,Cornelia,Baldo degli Ubaldi,Valle Aurelia,Cipro,Ottaviano,Lepanto,Flaminio,Spagna,Barberini,Repubblica,Termini,Vittorio Emanuele,Manzoni,San Giovanni,Re di Roma,Ponte Lungo,Furio Camillo,Colli Albani,Arco di Travertino,Porta Furba,Numidio Quadrato,Lucio Sestio,Giulio Agricola,Subaugusta,Cinecittà,Anagnina'
+  },
+  B: {
+    c: '#1565c0', train: 'Hitachi / CAF',
+    s: 'Rebibbia,Ponte Mammolo,Santa Maria del Soccorso,Pietralata,Monti Tiburtini,Quintiliani,Tiburtina,Bologna,Policlinico,Castro Pretorio,Termini,Cavour,Colosseo,Circo Massimo,Piramide,Garbatella,Basilica San Paolo,Marconi,EUR Magliana,EUR Palasport,EUR Fermi,Laurentina'
+  },
+  C: {
+    c: '#2e7d32', train: 'AnsaldoBreda (Automatico / Manuale)',
+    s: 'Monte Compatri-Pantano,Graniti,Finocchio,Bolognetta,Borghesiana,Due Leoni-Fontana Candida,Grotte Celoni,Torre Gaia,Torre Angela,Torrenova,Giardinetti,Torre Maura,Torre Spaccata,Alessandrino,Parco di Centocelle,Mirti,Gardenie,Teano,Malatesta,Pigneto,Lodi,San Giovanni,Porta Metronia,Colosseo-Fori Imperiali'
+  }
+};
+LINES.B1 = {
+  c: '#1976d2', train: 'CAF MB400',
+  s: "Jonio,Conca d'Oro,Libia,Sant'Agnese/Annibaliano," + LINES.B.s.slice(LINES.B.s.indexOf('Bologna'))
+};
+LINES.M = {
+  c: '#0b84c6', train: 'CAF MA300 Cotral',
+  s: 'Porta San Paolo,Basilica San Paolo,EUR Magliana,Tor di Valle,Vitinia,Casal Bernocchi,Acilia,Ostia Antica,Lido Nord,Lido Centro,Stella Polare,Castel Fusano,Cristoforo Colombo'
+};
+
+const DIST = {
+  A: '9,8,8,9,6,6,8,8,6,8,7,8,5,8,6,6,7,6,9,8,6,6,6,6,7,8',
+  B: '12,9,9,9,11,10,12,10,6,9,8,7,7,8,9,11,7,9,15,8,9',
+  C: '12,8,9,9,11,20,14,7,8,9,10,8,11,10,13,6,7,8,8,7,9,9,11'
+};
+DIST.B1 = '9,10,9,9,' + DIST.B.split(',').slice(7).join(',');
+DIST.M = '20,25,20,45,35,20,50,30,9,10,10,10';
+
+const OPEN = {
+  A: [],
+  B: ['Piramide', 'Garbatella', 'Basilica San Paolo', 'Marconi', 'EUR Magliana'],
+  C: LINES.C.s.split(',').slice(0, 11)
+};
+OPEN.B1 = OPEN.B;
+OPEN.M = LINES.M.s.split(',');
+
+const THEME = {
+  'C:Colosseo-Fori Imperiali': ['#8c5a3c', 1, 'teche', 'Stazione-museo, scambio B'],
+  'C:San Giovanni': ['#4a4540', 0, 'teche', 'Stazione-museo, scambio A'],
+  'C:Porta Metronia': ['#94603f', 1, 'teche', 'Stazione-museo con caserma romana'],
+  'C:Pigneto': ['#cfd3cf', 0, '', 'Scambio FL1/FL3'],
+  'B:Colosseo': ['#9a6a48', 1, 'archi', 'Ai piedi del Colosseo, scambio C'],
+  'B:Piramide': ['#c9b493', 1, '', 'Presso la Piramide Cestia'],
+  'B:EUR Fermi': ['#e6e1d3', 0, '', 'Quartiere EUR'],
+  'B:EUR Palasport': ['#e6e1d3', 0, '', 'Palazzo dello Sport'],
+  'A:Spagna': ['#d9cdb4', 0, 'mosaico', 'Piazza di Spagna'],
+  'A:Flaminio': ['#d9cdb4', 0, 'mosaico', 'Piazza del Popolo'],
+  'A:Ottaviano': ['#d8d3c8', 0, 'mosaico', 'Fermata per San Pietro'],
+  'A:Baldo degli Ubaldi': ['#d8d3c8', 0, 'volta', 'Grande volta unica']
+};
+
+const INTER = {
+  'Basilica San Paolo': { M: 'B', B: 'M' },
+  'EUR Magliana': { M: 'B', B: 'M' },
+  'Termini': { A: 'B', B: 'A' },
+  'San Giovanni': { A: 'C', C: 'A' },
+  'Colosseo': { B: 'C' },
+  'Colosseo-Fori Imperiali': { C: 'B' }
+};
+
+const STOCK = {
+  A: ['CAF MA300', '#e8eaec', '#f57c00'],
+  B: ['Hitachi', '#eef0f2', '#1565c0'],
+  B1: ['CAF MB400', '#dfe3e6', '#1565c0'],
+  C: ['AnsaldoBreda automatico', '#f2f3f0', '#2e7d32'],
+  M: ['CAF MA300 Cotral', '#eef0f2', '#0a3d91']
+};
+
+const TRAM_ST = ['Piramide','Porta San Paolo','Flaminio','San Giovanni','Ottaviano','Policlinico','Manzoni','Colosseo','Circo Massimo','Mirti','Gardenie','Termini'];
+const COTRAL_ST = ['Anagnina','Laurentina','Ponte Mammolo','Cornelia','Cristoforo Colombo','Termini'];
+
+const lab = k => k === 'M' ? 'Metromare' : 'Linea ' + k;
+const LEN = 110;
+const DOORZ = [];
+for (let c = 0; c < 6; c++) for (const d of [-6, -2, 2, 6]) DOORZ.push(-46 + c * 18.2 + d);
+
+/* ==================== THREE.JS SETUP ==================== */
+const canvas = $('gl');
+const R = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+R.shadowMap.enabled = false;
+const cam = new THREE.PerspectiveCamera(68, 1, 0.1, 800);
+
+function resize() {
+  R.setSize(window.innerWidth, window.innerHeight);
+  cam.aspect = window.innerWidth / window.innerHeight;
+  cam.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+const mats = {};
+const M = c => mats[c] || (mats[c] = new THREE.MeshLambertMaterial({ color: c }));
+const glow = c => mats['g_' + c] || (mats['g_' + c] = new THREE.MeshBasicMaterial({ color: c }));
+
+function box(p, w, h, d, c, X, Y, Z) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof c === 'object' ? c : M(c));
+  m.position.set(X, Y, Z);
+  p.add(m);
+  return m;
+}
+
+function tex(base, rx, ry, brick) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = base;
+  g.fillRect(0, 0, 256, 256);
+  for (let k = 0; k < 4200; k++) {
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)';
+    g.fillRect(Math.random() * 256, Math.random() * 256, 3, 3);
+  }
+  g.fillStyle = 'rgba(0,0,0,0.22)';
+  const h = brick ? 32 : 64;
+  for (let y = 0; y < 256; y += h) {
+    g.fillRect(0, y, 256, 2);
+    for (let X = (y / h % 2) * 32; X < 256; X += 64) g.fillRect(X, y, 2, h);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rx, ry);
+  return new THREE.MeshLambertMaterial({ map: t });
+}
+
+function sign(text, bg, w, h, fg = '#fff') {
+  const c = document.createElement('canvas');
+  c.width = 1024; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = bg; g.fillRect(0, 0, 1024, 128);
+  g.fillStyle = fg;
+  g.font = '900 66px Overpass, Arial, sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 512, 66, 980);
+  return new THREE.Mesh(
+    new THREE.PlaneGeometry(w, h),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) })
+  );
+}
+
+/* ==================== PERSONAGGIO 3D ARTICOLATO ==================== */
+function createPerson(jacketCol = '#ff2d55', isPlayer = false) {
+  const root = new THREE.Group();
+  const skin = isPlayer ? '#e0ad8c' : ['#d8a482', '#c48d6b', '#ecc2a6', '#8d5b3e'][Math.floor(Math.random() * 4)];
+  const hairCol = isPlayer ? '#2b1b12' : ['#1c1512', '#3a2417', '#5a3a22', '#111'][Math.floor(Math.random() * 4)];
+  const pantsCol = isPlayer ? '#233146' : ['#2b3447', '#3a3d42', '#4a3f35', '#1d2430'][Math.floor(Math.random() * 4)];
+  const skinMat = M(skin);
+  const jacketMat = M(jacketCol);
+  const pantsMat = M(pantsCol);
+
+  // Busto (leggermente inclinato per respirazione)
+  const torsoGroup = new THREE.Group();
+  torsoGroup.position.y = 0.88;
+  root.add(torsoGroup);
+
+  const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.145, 0.50, 12), jacketMat);
+  chest.scale.z = 0.68;
+  chest.position.y = 0.25;
+  torsoGroup.add(chest);
+
+  // Colletto / sciarpa leggera
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.11, 0.08, 10), M(isPlayer ? '#11161f' : '#d5d9df'));
+  collar.position.y = 0.51;
+  torsoGroup.add(collar);
+
+  // Zaino (per il giocatore)
+  if (isPlayer) {
+    box(torsoGroup, 0.26, 0.34, 0.13, '#1f2937', 0, 0.27, 0.145);
+    box(torsoGroup, 0.20, 0.12, 0.04, '#f57c00', 0, 0.19, 0.215);
+  }
+
+  // Bacino
+  const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.15, 0.14, 10), pantsMat);
+  pelvis.scale.z = 0.72;
+  pelvis.position.y = -0.02;
+  torsoGroup.add(pelvis);
+
+  // Collo e Testa
+  const headGroup = new THREE.Group();
+  headGroup.position.y = 0.56;
+  torsoGroup.add(headGroup);
+
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.10, 10), skinMat);
+  neck.position.y = 0.03;
+  headGroup.add(neck);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.135, 14, 12), skinMat);
+  head.scale.set(0.92, 1.04, 0.96);
+  head.position.y = 0.17;
+  headGroup.add(head);
+
+  // Capelli
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.145, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), M(hairCol));
+  hair.scale.set(0.94, 1.02, 0.99);
+  hair.position.set(0, 0.185, 0.01);
+  headGroup.add(hair);
+
+  // Occhi (guardano verso -Z)
+  for (const sx of [-0.045, 0.045]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), M('#111'));
+    eye.position.set(sx, 0.185, -0.118);
+    headGroup.add(eye);
+    const brow = box(headGroup, 0.036, 0.008, 0.012, hairCol, sx, 0.212, -0.122);
+    brow.rotation.z = sx < 0 ? 0.08 : -0.08;
+  }
+
+  // Braccia articolate (spalla -> braccio -> gomito -> avambraccio -> mano)
+  const makeArm = sideX => {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(sideX * 0.22, 0.45, 0);
+    torsoGroup.add(shoulder);
+
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.044, 0.28, 10), jacketMat);
+    upper.position.y = -0.14;
+    shoulder.add(upper);
+
+    const elbow = new THREE.Group();
+    elbow.position.y = -0.28;
+    shoulder.add(elbow);
+
+    const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.034, 0.26, 10), jacketMat);
+    fore.position.y = -0.13;
+    elbow.add(fore);
+
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 6), skinMat);
+    hand.position.y = -0.28;
+    elbow.add(hand);
+
+    return { shoulder, elbow };
+  };
+
+  // Gambe articolate (anca -> coscia -> ginocchio -> polpaccio -> scarpa)
+  const makeLeg = sideX => {
+    const hip = new THREE.Group();
+    hip.position.set(sideX * 0.095, 0.80, 0);
+    root.add(hip);
+
+    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.058, 0.39, 10), pantsMat);
+    thigh.position.y = -0.195;
+    hip.add(thigh);
+
+    const knee = new THREE.Group();
+    knee.position.y = -0.39;
+    hip.add(knee);
+
+    const calf = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.046, 0.36, 10), pantsMat);
+    calf.position.y = -0.18;
+    knee.add(calf);
+
+    const shoe = box(knee, 0.12, 0.08, 0.24, '#14171c', 0, -0.37, -0.04);
+    shoe.rotation.x = 0.04;
+    return { hip, knee };
+  };
+
+  const armL = makeArm(-1);
+  const armR = makeArm(1);
+  const legL = makeLeg(-1);
+  const legR = makeLeg(1);
+
+  root.userData = { torsoGroup, armL, armR, legL, legR };
+  return root;
+}
+
+function animatePerson(p, phase, moving, sprinting, t, airborne = false) {
+  const { torsoGroup, legL, legR, armL, armR } = p.userData;
+  if (airborne) {
+    legL.hip.rotation.x = 0.45;
+    legR.hip.rotation.x = -0.35;
+    legL.knee.rotation.x = 0.75;
+    legR.knee.rotation.x = 0.55;
+    armL.shoulder.rotation.x = -0.85;
+    armR.shoulder.rotation.x = -0.55;
+    armL.elbow.rotation.x = -0.45;
+    armR.elbow.rotation.x = -0.45;
+    torsoGroup.position.y = 0.88;
+    torsoGroup.rotation.x = -0.08;
+    return;
+  }
+  if (moving) {
+    const amp = sprinting ? 0.85 : 0.55;
+    const s = Math.sin(phase);
+    const c = Math.cos(phase);
+    legL.hip.rotation.x = s * amp;
+    legR.hip.rotation.x = -s * amp;
+    legL.knee.rotation.x = Math.max(0, -c) * (sprinting ? 0.9 : 0.55);
+    legR.knee.rotation.x = Math.max(0, c) * (sprinting ? 0.9 : 0.55);
+
+    armL.shoulder.rotation.x = -s * amp * 0.85;
+    armR.shoulder.rotation.x = s * amp * 0.85;
+    armL.elbow.rotation.x = -0.35 - Math.max(0, s) * 0.35;
+    armR.elbow.rotation.x = -0.35 - Math.max(0, -s) * 0.35;
+
+    torsoGroup.position.y = 0.88 + Math.abs(Math.cos(phase)) * (sprinting ? 0.055 : 0.03);
+    torsoGroup.rotation.x = sprinting ? -0.14 : -0.04;
+  } else {
+    legL.hip.rotation.x *= 0.82;
+    legR.hip.rotation.x *= 0.82;
+    legL.knee.rotation.x *= 0.82;
+    legR.knee.rotation.x *= 0.82;
+    armL.shoulder.rotation.x *= 0.82;
+    armR.shoulder.rotation.x *= 0.82;
+    armL.elbow.rotation.x = -0.12;
+    armR.elbow.rotation.x = -0.12;
+    torsoGroup.position.y = 0.88 + Math.sin(t * 2.2) * 0.008;
+    torsoGroup.rotation.x *= 0.85;
+  }
+}
+
+/* ==================== STATO GIOCO ==================== */
+let scene, lamp, key = 'A', line = LINES.A, names = [], pos = [], spans = [];
+let x = 0, v = 0, lever = 0, i = 1, doors = 0, score = 0;
+let run = false, walk = false, out = false, term = false, ext = false, sprint = false;
+let wk = 0, px = 0, pz = 0, py = 0, vy = 0, onGround = true, head = 0, yaw = 0, pitch = 0.28, zoom = 3.8, phase = 0;
+let zone = ''; // '', 'termini', 'colosseo', 'vaticano', 'circo', 'tram8', 'tram3', 'tram19', 'tram5'
+let skyDecor = null;
+let me, train, other, segs = [], st = [], panels = [], people = [], gates = [];
+let town = null, cars = [], trains = [], ride = null;
+const held = {};
+let drag = null;
+
+const base2 = () => key === 'B1' ? 'B' : key;
+const side = () => key === 'C' ? -1 : 1;
+const stopX = k => pos[k] + LEN / 2;
+const isOpen = s => spans.some(q => s > q[0] && s < q[1]);
+const org = () => out ? (term ? 1000 : 500) : 0;
+
+function plan(rev) {
+  const d = DIST[key].split(',').map(n => n * 100);
+  if (rev) d.reverse();
+  pos = [0];
+  for (const n of d) pos.push(pos[pos.length - 1] + n);
+  spans = [];
+  const o = OPEN[key];
+  names.forEach((n, k) => {
+    if (o.includes(n)) spans.push([pos[k] - 90, pos[k] + 90]);
+    const m = names[k + 1];
+    if (!m) return;
+    if (o.includes(n) && o.includes(m)) spans.push([pos[k], pos[k + 1]]);
+    if (key === 'A' && [n, m].sort().join() === 'Flaminio,Lepanto') spans.push([pos[k] + 150, pos[k + 1] - 150]);
+  });
+}
+
+/* ==================== AUDIO WEB API ==================== */
+let A, motor, mg, m2, g2, ng, sq, clk = 0;
+function audio() {
+  if (A) { A.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  A = new AC();
+  const osc = (type, freq) => {
+    const o = A.createOscillator(), g = A.createGain();
+    o.type = type; o.frequency.value = freq; g.gain.value = 0;
+    o.connect(g).connect(A.destination); o.start();
+    return [o, g];
+  };
+  [motor, mg] = osc('sawtooth', 80);
+  [m2, g2] = osc('triangle', 400);
+  sq = osc('sine', 2900);
+
+  const buf = A.createBuffer(1, A.sampleRate * 2, A.sampleRate);
+  const d = buf.getChannelData(0);
+  let lastN = 0;
+  for (let k = 0; k < d.length; k++) {
+    lastN = (lastN + 0.04 * (Math.random() * 2 - 1)) / 1.02;
+    d[k] = lastN * 3;
+  }
+  const n = A.createBufferSource();
+  n.buffer = buf; n.loop = true;
+  ng = A.createGain(); ng.gain.value = 0;
+  n.connect(ng).connect(A.destination); n.start();
+}
+
+function tone(f, t, dur, type = 'square', vol = 0.08) {
+  if (!A) return;
+  const o = A.createOscillator(), g = A.createGain(), s = A.currentTime + t;
+  o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(vol, s);
+  g.gain.exponentialRampToValueAtTime(0.001, s + dur);
+  o.connect(g).connect(A.destination);
+  o.start(s); o.stop(s + dur);
+}
+
+function say(t) {
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(t);
+    u.lang = 'it-IT';
+    u.rate = 1.02;
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
+
+function msg(t) { $('msg').textContent = t; }
+
+function announce() {
+  const n = names[i], c = INTER[n] && INTER[n][base2()];
+  tone(880, 0, 0.45, 'sine', 0.07);
+  tone(660, 0.32, 0.65, 'sine', 0.07);
+  say('Prossima fermata: ' + n + (c ? '. Scambio con ' + lab(c) : '') + (i === names.length - 1 ? '. Capolinea.' : ''));
+}
+
+/* ==================== TRENI METRO ==================== */
+function makeMask() {
+  const [, body, col] = STOCK[key];
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d');
+  const r2 = (f, X, Y, w, h) => { g.fillStyle = f; g.fillRect(X, Y, w, h); };
+  r2(body, 0, 0, 256, 256);
+  if (key === 'C') {
+    r2('#10161d', 12, 18, 232, 150);
+    r2('#31485c', 20, 48, 216, 108);
+    r2(col, 0, 178, 256, 30);
+  } else if (key === 'B' || key === 'B1') {
+    r2('#10161d', 24, 10, 208, 176);
+    r2('#31485c', 36, 48, 184, 120);
+    r2(col, 0, 0, 20, 256);
+    r2(col, 236, 0, 20, 256);
+  } else {
+    r2('#10161d', 14, 22, 228, 140);
+    r2('#31485c', 22, 54, 98, 100);
+    r2('#31485c', 136, 54, 98, 100);
+    r2(col, 0, 170, 256, 34);
+  }
+  r2('#000', 54, 22, 148, 24);
+  g.fillStyle = '#ffb300';
+  g.font = '700 16px Arial'; g.textAlign = 'center';
+  g.fillText((names[names.length - 1] || 'ROMA').toUpperCase(), 128, 39, 140);
+  for (const X of [28, 192]) {
+    r2('#fff8d0', X, 214, 36, 14);
+    r2('#d32f2f', X, 232, 36, 8);
+  }
+  return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) });
+}
+
+function makeTrain() {
+  const t = new THREE.Group();
+  const bodyCol = STOCK[key][1];
+  for (let k = 0; k < 6; k++) {
+    const z = 9 + k * 18.2;
+    box(t, 2.7, 0.15, 17.8, '#4a4f57', 0, 1.02, z);
+    box(t, 2.7, 0.15, 17.8, bodyCol, 0, 3.45, z);
+    for (const e of [-8.85, 8.85]) box(t, 2.7, 2.3, 0.1, bodyCol, 0, 2.25, z + e);
+    for (const [a, b] of [[-8.9, -6.7], [-5.3, -2.7], [-1.3, 1.3], [2.7, 5.3], [6.7, 8.9]]) {
+      const q = (a + b) / 2, n = b - a;
+      for (const X of [-1.32, 1.32]) {
+        box(t, 0.06, 1, n, bodyCol, X, 1.55, z + q);
+        box(t, 0.07, 0.18, n, line.c, X, 1.7, z + q);
+        box(t, 0.06, 0.5, n, bodyCol, X, 3.15, z + q);
+        box(t, 0.06, 0.85, 0.15, bodyCol, X, 2.48, z + a + 0.08);
+        box(t, 0.06, 0.85, 0.15, bodyCol, X, 2.48, z + b - 0.08);
+      }
+      box(t, 0.45, 0.45, n - 0.5, line.c, -1.05, 1.35, z + q);
+    }
+    box(t, 0.05, 0.05, 17, '#ccc', 0, 3.15, z);
+    box(t, 2.2, 0.5, 16, '#222', 0, 0.7, z);
+    for (const d of [-6, -2, 2, 6]) {
+      for (const s of [-1, 1]) {
+        const p = box(t, 0.06, 2, 0.65, line.c, 1.4, 2, z + d + s * 0.34);
+        p.userData = { z: z + d + s * 0.34, s };
+        panels.push(p);
+      }
+    }
+    // Carrelli e condizionatori
+    box(t, 1.8, 0.2, 6, '#9aa0a6', 0, 3.63, z);
+    for (const b of [-6, 6]) {
+      box(t, 2, 0.3, 2.6, '#1c1e21', 0, 0.65, z + b);
+      for (const X of [-0.72, 0.72]) for (const d of [-0.8, 0.8]) {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.14, 12), M('#55585c'));
+        w.rotation.z = Math.PI / 2; w.position.set(X, 0.45, z + b + d); t.add(w);
+      }
+    }
+    if (k < 5) for (const X of [-1.2, 1.2]) box(t, 0.15, 2.2, 0.4, '#26292d', X, 2.2, z + 9.1);
+    if (k === 1 || k === 4) {
+      for (const [y, dz, ang] of [[4.05, -0.45, 0.7], [4.6, -0.45, -0.7]]) {
+        const q = box(t, 0.08, 0.08, 1.5, '#333', 0, y, z + dz); q.rotation.x = ang;
+      }
+      box(t, 1.6, 0.08, 0.15, '#333', 0, 5, z - 0.9);
+    }
+  }
+  const f = new THREE.Mesh(new THREE.PlaneGeometry(2.72, 2.6), makeMask());
+  f.rotation.y = Math.PI; f.position.set(0, 2.22, 0.08);
+  t.add(f);
+  return t;
+}
+
+/* ==================== COSTRUZIONE SCENA & STAZIONI ==================== */
+function build() {
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color('#05070a');
+  scene.fog = new THREE.Fog('#05070a', 60, 340);
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.68));
+  lamp = new THREE.PointLight(0xfff0cc, 0.75, 48);
+  scene.add(lamp);
+  const dir = new THREE.DirectionalLight(0xffffff, 0.4);
+  dir.position.set(10, 20, 12);
+  scene.add(dir);
+
+  const L = pos[pos.length - 1] + 800;
+  const conc = tex('#55534f', 5, 1);
+  const vault = tex('#3a3a3c', 3, 3);
+  const ground = tex('#6f6a52', 8, 4);
+  const house = ['#c98a55', '#d9a86c', '#b5653f', '#e0c9a0'].map(c => tex(c, 3, 4));
+  const ox = key === 'C' ? -10.1 : -4.4;
+
+  for (const X of [0, ox]) {
+    box(scene, 2.6, 0.1, L, '#2b2723', X, 0, -L / 2 + 200);
+    for (const r of [-0.72, 0.72]) box(scene, 0.08, 0.16, L, '#9aa0a8', X + r, 0.12, -L / 2 + 200);
+  }
+
+  segs = [];
+  for (let k = 0; k < 22; k++) {
+    const g = new THREE.Group(), t = new THREE.Group(), o = new THREE.Group();
+    g.add(t, o);
+    box(t, 0.3, 5, 20, conc, key === 'C' ? -2.8 : -6.7, 2.5, 0);
+    box(t, 0.3, 5, 20, conc, 2.8, 2.5, 0);
+    box(t, 9.8, 0.3, 20, vault, -2, 5, 0);
+    box(t, 0.1, 0.2, 2, glow('#fff1c4'), 2.6, 3.5, 0);
+    box(t, 0.1, 0.2, 2, glow('#fff1c4'), -6.5, 3.5, 6);
+    for (const y of [2.2, 2.45, 2.7]) {
+      box(t, 0.08, 0.08, 20, '#111', 2.62, y, 0);
+      box(t, 0.08, 0.08, 20, '#111', -6.52, y, 0);
+    }
+    for (const z of [-10, 0]) {
+      box(t, 0.25, 5, 0.4, '#2a2a2c', 2.65, 2.5, z);
+      box(t, 0.25, 5, 0.4, '#2a2a2c', -6.55, 2.5, z);
+      box(t, 9.6, 0.25, 0.4, '#2a2a2c', -2, 4.8, z);
+    }
+    // Tratto all'aperto
+    box(o, 50, 0.1, 20, ground, -2, -0.15, 0);
+    for (const X of [ox - 2.6, 3.2]) box(o, 0.3, 1.1, 20, conc, X, 0.5, 0);
+    box(o, 0.2, 6, 0.2, '#555', 3, 3, 0);
+    box(o, 7, 0.1, 0.1, '#555', -0.4, 5.4, 0);
+    for (const X of [0, -4.4]) box(o, 0.03, 0.03, 20, '#222', X, 5.2, 0);
+    for (const d of [-1, 1]) {
+      const h = 6 + (k * 7 + d * 3 + 9) % 11;
+      box(o, 8, h, 12, house[(k + d + 4) % 4], d * (16 + k % 3 * 4) - 2, h / 2, 0);
+      for (let y = 2; y < h - 1; y += 3) for (let z = -4; z <= 4; z += 4)
+        box(o, 0.1, 1.4, 1.2, '#26333f', d * (12 + k % 3 * 4) - 2, y, z);
+    }
+    if (k % 2) {
+      const X = k % 4 === 1 ? 8 : -12;
+      box(o, 0.4, 7, 0.4, '#5a4030', X, 3.5, 8);
+      const canopy = new THREE.Mesh(new THREE.SphereGeometry(2.8, 9, 6), M('#24441f'));
+      canopy.scale.y = 0.42; canopy.position.set(X, 7.4, 8); o.add(canopy);
+    }
+    g.userData = { t, o };
+    scene.add(g);
+    segs.push(g);
+  }
+
+  people = []; gates = [];
+  st = names.map((n, k) => {
+    const s0 = pos[k], open = OPEN[key].includes(n), g = new THREE.Group();
+    g.position.z = -s0;
+    const isl = key === 'C', m = isl ? -1 : 1, far = isl ? 12 : 6.4, edge = isl ? 8.35 : 6.3, near = isl ? -2.8 : -6.8;
+    const th = THEME[base2() + ':' + n] || [isl ? '#c9d1cc' : key === 'A' ? '#d8d3c8' : key === 'B1' ? '#e4e8ea' : '#c4beb0', 0, '', ''];
+    const wall = tex(th[0], th[1] ? 20 : 40, th[1] ? 2 : 3, th[1]);
+
+    const B = (w, h, d, c, u, y, z) => box(g, w, h, d, c, m * u, y, z);
+    const board = (txt, bg, w, h, u, y, z, face) => {
+      const q = sign(txt, bg, w, h);
+      q.rotation.y = face * m * Math.PI / 2;
+      q.position.set(m * u, y, z);
+      g.add(q);
+      return q;
+    };
+
+    B(edge - 1.7, 1.1, LEN + 20, tex('#8d8a83', 3, 30), (edge + 1.7) / 2, 0.55, 0);
+    B(0.25, 0.03, LEN + 20, glow('#ffd54a'), 2, 1.12, 0);
+    if (isl) B(0.25, 0.03, LEN + 20, glow('#ffd54a'), 8.05, 1.12, 0);
+    B(0.3, open ? 2.4 : 6, LEN + 20, wall, far, open ? 1.2 : 3, 0);
+    B(0.3, open ? 1.4 : 6, LEN + 20, wall, near, open ? 0.7 : 3, 0);
+    B(0.05, 0.3, LEN + 20, line.c, far - 0.18, open ? 2.2 : 3.6, 0);
+
+    if (!open) B(far - near, 0.3, LEN + 20, vault, (far + near) / 2, 5.6, 0);
+    else {
+      B(40, 0.1, LEN + 20, ground, 0, -0.2, 0);
+      B(edge - 2, 0.2, LEN * 0.7, '#7d828a', (edge + 2) / 2, 5.5, 0);
+    }
+
+    const inter = INTER[n] && INTER[n][base2()];
+    for (let z = -50; z <= 50; z += 25) {
+      B(0.4, 0.08, 9, glow('#f4fbff'), isl ? 5 : 3.6, 5.3, z);
+      board(n, '#111', 9, 1.1, far - 0.2, open ? 3 : 2.9, z, -1);
+      board(n, line.c, 9, 1.1, near + 0.2, 2.7, z, 1);
+      B(0.3, 4.4, 0.3, line.c, isl ? 5 : 5.6, 3.3, z + 12);
+      if (inter && z % 50 === 0) board('Scambio ' + lab(inter), LINES[inter].c, 4.2, 0.6, isl ? 5 : 4, 4.3, z + 3, -1);
+    }
+
+    for (let z = -42; z <= 42; z += 14) {
+      if (th[2] === 'teche') {
+        const u = far - 0.45;
+        B(0.5, 1.3, 5, '#222', far - 0.15, 1.8, z);
+        for (let j = -2; j <= 2; j++) {
+          B(0.3, 0.6, 0.35, '#b86f45', u, 1.65, z + j);
+          B(0.2, 0.25, 0.2, '#b86f45', u, 2.05, z + j);
+        }
+      }
+      if (th[2] === 'mosaico') {
+        for (let j = 0; j < 24; j++)
+          B(0.05, 0.38, 0.55, ['#b23a48', '#2b6f8e', '#e0a93b', '#3f7d4e', '#eee'][(j * 7 + z + 99) % 5], 6.2, 1.5 + (j % 3) * 0.4, z - 2 + Math.floor(j / 3) * 0.57);
+      }
+      if (th[2] === 'archi') {
+        const arch = new THREE.Mesh(new THREE.TorusGeometry(2, 0.25, 6, 14, Math.PI), M('#7a4b32'));
+        arch.rotation.y = Math.PI / 2; arch.position.set(6.2, 1.6, z); g.add(arch);
+      }
+    }
+
+    if (th[2] === 'volta') {
+      const q = new THREE.Mesh(
+        new THREE.CylinderGeometry(6.7, 6.7, LEN + 20, 20, 1, true, -Math.PI / 2, Math.PI),
+        new THREE.MeshLambertMaterial({ color: '#d5d2ca', side: THREE.BackSide })
+      );
+      q.rotation.x = -Math.PI / 2; q.position.set(-0.2, 3, 0); q.scale.z = 0.6; g.add(q);
+    }
+
+    if (isl) {
+      const glass = new THREE.MeshLambertMaterial({ color: '#bfe6ee', transparent: true, opacity: 0.26 });
+      for (const u of [1.85, 8.2]) {
+        B(0.18, 0.45, LEN + 4, '#5d666d', u, 3.65, 0);
+        for (const z of DOORZ) {
+          for (const e of [-0.72, 0.72]) B(0.12, 2.4, 0.12, '#aab2b8', u, 2.3, z + e);
+          B(0.04, 2.3, 2.5, glass, u, 2.3, z + 2);
+          for (const e of [-1, 1]) {
+            const q = B(0.06, 2.3, 0.66, glass, u, 2.3, z + e * 0.34);
+            if (u < 2) { q.userData = { z: z + e * 0.34, s: e, k }; gates.push(q); }
+          }
+        }
+      }
+      for (let z = -30; z <= 30; z += 20) {
+        B(1.2, 0.5, 3, '#777f86', 5, 1.35, z);
+        board('Treni per ' + names[names.length - 1], '#111', 5, 0.5, 5, 4.2, z + 8, -1);
+      }
+    }
+
+    // Passeggeri realistici
+    for (let j = 0; j < 14; j++) {
+      const q = createPerson(['#7b2d3a', '#26465e', '#44533a', '#333', '#a8783c', '#5b4b8a'][j % 6], false);
+      q.position.set(m * (2.6 + Math.random() * (edge - 3.3)), 1.1, Math.random() * 96 - 48);
+      q.rotation.y = m > 0 ? Math.PI / 2 : -Math.PI / 2;
+      q.userData.baseX = q.position.x;
+      q.userData.k = k;
+      g.add(q);
+      people.push(q);
+    }
+
+    // Scale e uscita
+    for (let j = 0; j < 5; j++) B(0.35, 0.2 * (j + 1), 2.4, '#9a958c', 4.2 + j * 0.35, 1.1 + 0.1 * (j + 1), -22);
+    board('USCITA ↑ (E)', '#1b5e20', 3.4, 0.65, isl ? 5 : 4.6, 3.9, -20, 0);
+    const stop = board('STOP', '#c62828', 1.8, 0.55, 0, 0, 0, 0);
+    stop.position.set(2.4 * m, 2.2, -LEN / 2 - 1);
+
+    scene.add(g);
+    return g;
+  });
+
+  walk = false; out = false; term = false; ride = null;
+  me = createPerson('#e63946', true);
+  me.visible = false;
+  scene.add(me);
+  town = null; cars = []; trains = [];
+  $('pad').style.display = 'none';
+
+  panels = [];
+  train = makeTrain();
+  scene.add(train);
+  const mine = panels;
+  panels = [];
+  other = makeTrain();
+  other.position.x = ox;
+  other.rotation.y = Math.PI;
+  scene.add(other);
+  panels = mine;
+}
+
+/* ==================== SUPERFICIE ROMA OPEN WORLD & VEICOLI ==================== */
+function addSkyDecor(parent) {
+  const g = new THREE.Group();
+  const sun = new THREE.Mesh(new THREE.SphereGeometry(8, 16, 12), glow('#fff3b0'));
+  sun.position.set(70, 95, -120);
+  g.add(sun);
+  const cloudMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.78 });
+  for (let c = 0; c < 10; c++) {
+    const cg = new THREE.Group();
+    const cx = -110 + (c * 37) % 220;
+    const cy = 48 + (c % 3) * 8;
+    const cz = -90 + (c * 29) % 180;
+    for (let p = 0; p < 3; p++) {
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(5 + (p % 2) * 2.5, 10, 8), cloudMat);
+      puff.scale.set(1.4, 0.55, 1);
+      puff.position.set((p - 1) * 5.5, (p % 2) * 1.2, 0);
+      cg.add(puff);
+    }
+    cg.position.set(cx, cy, cz);
+    g.add(cg);
+  }
+  parent.add(g);
+  return g;
+}
+
+function makeVehicle(c, len, h, label, x0, z0, kind = 'bus', ax = 'z') {
+  const g = new THREE.Group();
+  box(g, 2.5, h, len, c, 0, 0.5 + h / 2, 0);
+  box(g, 2.54, h * 0.38, len - 1, '#1a2733', 0, 0.55 + h * 0.62, 0);
+  box(g, 2.2, 0.2, len * 0.6, '#aaa', 0, 0.6 + h, 0);
+  for (const z of [-len * 0.32, len * 0.32]) {
+    for (const a of [-1.15, 1.15]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.3, 14), M('#111'));
+      w.rotation.z = Math.PI / 2;
+      w.position.set(a, 0.5, z);
+      g.add(w);
+    }
+  }
+  for (const d of [-1, 1]) {
+    const q = sign(label, '#111', 5, 0.6);
+    q.rotation.y = d * Math.PI / 2;
+    q.position.set(d * 1.29, 0.6 + h * 0.9, 0);
+    g.add(q);
+  }
+  g.position.set(x0, 0, z0);
+  const yRot = ax === 'x' ? Math.PI / 2 : 0;
+  g.rotation.y = yRot;
+  g.userData = { label, kind, ax, len, yaw: yRot, speed: 0 };
+  town.add(g);
+  cars.push(g);
+  return g;
+}
+
+function buildTerminiSurface() {
+  const G = town, B = (w, h, d, c, X, y, z) => box(G, w, h, d, c, X, y, z);
+  B(260, 0.2, 270, '#b9b2a4', 0, -0.12, -60);
+  B(150, 0.05, 44, '#44474b', 0, 0, 56);
+  const bins = [];
+  for (let n = 1; n <= 24; n++) bins.push(['' + n, -69 + (n - 1) * 6, -6]);
+  bins.forEach(([n, X, z], j) => {
+    B(2.4, 0.05, 92, '#4a4038', X, 0.02, z - 44);
+    for (const a of [-0.7, 0.7]) B(0.1, 0.1, 92, '#999', X + a, 0.08, z - 44);
+    const q = sign('BIN ' + n, '#0b2a5b', 2.8, 0.5);
+    q.position.set(X, 3.6, z + 2);
+    G.add(q);
+    B(0.1, 3.4, 0.1, '#444', X, 1.7, z + 2);
+    if (j % 2 === 0) B(3, 0.15, 70, '#8d9298', X + 3, 4.6, z - 40);
+  });
+  B(130, 9, 7, '#e8e2d2', 0, 12, 13);
+  for (const y of [9.5, 11.5, 13.5, 15.5]) B(128, 0.7, 0.2, '#22303c', 0, y, 16.6);
+  for (let X = -60; X <= 60; X += 12) B(0.8, 8, 0.8, '#d8d1c0', X, 4, 13);
+  const nSign = sign('ROMA TERMINI', '#8a1c1c', 22, 2.6);
+  nSign.position.set(0, 7, 31);
+  G.add(nSign);
+  for (const [k, X] of [['A', -20], ['B', 20]]) {
+    B(4, 0.05, 3, '#111', X, 0.04, 24);
+    const q = sign('M  Linea ' + k, LINES[k].c, 5, 0.9);
+    q.position.set(X, 3.2, 22.5);
+    G.add(q);
+    B(0.15, 3, 0.15, '#333', X - 2.4, 1.5, 22.5);
+  }
+  for (let j = 0; j < 28; j++) {
+    const q = createPerson(['#7b2d3a', '#26465e', '#44533a', '#333', '#a8783c'][j % 5], false);
+    q.position.set(Math.random() * 110 - 55, 0, 12 + Math.random() * 24);
+    G.add(q);
+  }
+  makeVehicle('#b71c1c', 12, 2.75, 'ATAC Bus', 0, 48, 'bus', 'x');
+  makeVehicle('#dfe6df', 20, 2.85, 'Tram 5/14', 18, 57, 'tram', 'x');
+  makeVehicle('#0d47a1', 12, 3.0, 'Cotral', -18, 66, 'cotral', 'x');
+}
+
+function addTramStop(parent, label, linesTxt, x0, z0, rotY = 0) {
+  const sg = new THREE.Group();
+  sg.position.set(x0, 0, z0);
+  sg.rotation.y = rotY;
+  // Pensilina ATAC
+  box(sg, 6.2, 0.16, 2.2, '#2d343d', 0, 2.75, 0);
+  for (const px2 of [-2.7, 2.7]) box(sg, 0.12, 2.75, 0.12, '#3d4652', px2, 1.37, 0.9);
+  const glassMat = new THREE.MeshLambertMaterial({ color: '#cfe8f3', transparent: true, opacity: 0.35 });
+  box(sg, 5.4, 2.2, 0.08, glassMat, 0, 1.5, 0.92);
+  // Panchina
+  box(sg, 2.6, 0.12, 0.55, '#8c5a32', 0, 0.52, 0.35);
+  // Palina fermata
+  box(sg, 0.1, 3.2, 0.1, '#263238', 3.4, 1.6, 0);
+  const sBoard = sign(label + ' · ' + linesTxt, '#c62828', 2.4, 0.65);
+  sBoard.position.set(3.4, 3.1, 0.08);
+  sg.add(sBoard);
+  const sBoard2 = sign(label + ' · ' + linesTxt, '#c62828', 2.4, 0.65);
+  sBoard2.rotation.y = Math.PI;
+  sBoard2.position.set(3.4, 3.1, -0.08);
+  sg.add(sBoard2);
+  parent.add(sg);
+}
+
+function buildColosseoScene() {
+  const G = town, B = (w, h, d, c, X, y, z) => box(G, w, h, d, c, X, y, z);
+  skyDecor = addSkyDecor(G);
+  B(240, 0.2, 240, tex('#7c7669', 18, 18), 0, -0.1, 0);
+  // Strada e rotaie Tram 3
+  B(240, 0.05, 16, '#33373d', 0, 0.02, 42);
+  for (const r of [-0.72, 0.72]) B(240, 0.08, 0.1, '#bbb', 0, 0.06, 42 + r);
+
+  // Colosseo ellittico a 3 livelli con archi
+  const colo = new THREE.Group();
+  colo.position.set(0, 0, -18);
+  const trav = M('#d6c5a3');
+  const darkArch = M('#3b3228');
+  const levels = [
+    { rx: 36, rz: 28, h: 7.5, y: 3.75 },
+    { rx: 35.5, rz: 27.5, h: 7.2, y: 11.1 },
+    { rx: 35, rz: 27, h: 6.8, y: 18.1 }
+  ];
+  levels.forEach((lv, li) => {
+    const count = 28;
+    for (let k = 0; k < count; k++) {
+      const ang = (k / count) * Math.PI * 2;
+      const ax = Math.cos(ang) * lv.rx, az = Math.sin(ang) * lv.rz;
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(3.2, lv.h, 2.4), trav);
+      pil.position.set(ax, lv.y, az);
+      pil.lookAt(0, lv.y, 0);
+      colo.add(pil);
+      if (li < 2) {
+        const arc = new THREE.Mesh(new THREE.BoxGeometry(2.1, lv.h * 0.58, 2.55), darkArch);
+        arc.position.set(ax, lv.y - 0.6, az);
+        arc.lookAt(0, lv.y - 0.6, 0);
+        colo.add(arc);
+      }
+    }
+  });
+  const baseRing = new THREE.Mesh(new THREE.CylinderGeometry(34, 34, 2, 32), M('#8f826a'));
+  baseRing.scale.set(1, 1, 0.78); baseRing.position.y = 1; colo.add(baseRing);
+  G.add(colo);
+
+  const s = sign('COLOSSEO — ANFITEATRO FLAVIO', '#8a5a3c', 16, 1.8);
+  s.position.set(0, 4.5, 22); G.add(s);
+
+  // Fermata Tram 3 e mezzi
+  addTramStop(G, 'COLOSSEO', 'Tram 3', -12, 35, 0);
+  makeVehicle('#dfe6df', 20, 2.85, 'Tram 3', 10, 42, 'tram', 'x');
+  makeVehicle('#b71c1c', 12, 2.75, 'ATAC Bus 75', -34, 48, 'bus', 'x');
+
+  // Pini romani
+  for (const [px2, pz2] of [[-46, 20], [48, 18], [-55, -18], [56, -24]]) {
+    B(0.55, 7.5, 0.55, '#5a4030', px2, 3.75, pz2);
+    const canopy = new THREE.Mesh(new THREE.SphereGeometry(4.2, 10, 7), M('#244a22'));
+    canopy.scale.y = 0.38; canopy.position.set(px2, 7.9, pz2); G.add(canopy);
+  }
+  for (let j = 0; j < 20; j++) {
+    const p = createPerson(['#7b2d3a', '#26465e', '#44533a', '#c48d6b', '#5b4b8a'][j % 5], false);
+    p.position.set(Math.random() * 80 - 40, 0, 14 + Math.random() * 20);
+    p.rotation.y = Math.random() * Math.PI * 2;
+    G.add(p);
+  }
+  msg('Colosseo: esplora a piedi, salta (Spazio) o guida il Tram 3 (E)!');
+}
+
+function buildVaticanoScene() {
+  const G = town, B = (w, h, d, c, X, y, z) => box(G, w, h, d, c, X, y, z);
+  skyDecor = addSkyDecor(G);
+  B(260, 0.2, 260, tex('#9b9588', 20, 20), 0, -0.1, 0);
+  // Via della Conciliazione e rotaie Tram 19
+  B(28, 0.05, 110, '#3e4146', 0, 0.02, 78);
+  B(240, 0.05, 14, '#33373d', 0, 0.02, 54);
+  for (const r of [-0.72, 0.72]) B(240, 0.08, 0.1, '#bbb', 0, 0.06, 54 + r);
+
+  // Basilica di San Pietro
+  const trav = '#e5dcc8';
+  B(82, 26, 28, trav, 0, 13, -52);
+  // Colonne facciata
+  for (let cx = -32; cx <= 32; cx += 8) B(2.6, 21, 3.2, '#d8ceb6', cx, 10.5, -37.2);
+  // Attico e frontone
+  B(84, 5, 29, '#ded4be', 0, 28, -52);
+  // Cupola di Michelangelo
+  const drum = new THREE.Mesh(new THREE.CylinderGeometry(13.5, 14.5, 14, 24), M('#dfd6c1'));
+  drum.position.set(0, 36, -60); G.add(drum);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(14, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2), M('#b8bcc2'));
+  dome.scale.set(1, 1.25, 1); dome.position.set(0, 42.5, -60); G.add(dome);
+  const lantern = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 3.2, 8, 12), M('#e5dcc8'));
+  lantern.position.set(0, 62, -60); G.add(lantern);
+
+  // Colonnato curvo del Bernini
+  for (const sgn of [-1, 1]) {
+    for (let k = 0; k < 14; k++) {
+      const ang = (k / 13) * Math.PI * 0.75 - Math.PI * 0.375;
+      const cx = sgn * (44 + Math.cos(ang) * 16);
+      const cz = -4 + Math.sin(ang) * 34;
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 12, 10), M(trav));
+      col.position.set(cx, 6, cz); G.add(col);
+    }
+  }
+  // Obelisco centrale
+  const obBase = B(4.2, 3.6, 4.2, '#c8bfa8', 0, 1.8, 0);
+  const ob = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 1.35, 18, 4), M('#bfa089'));
+  ob.rotation.y = Math.PI / 4; ob.position.set(0, 12.6, 0); G.add(ob);
+  // Fontane
+  for (const fx of [-22, 22]) {
+    const basin = new THREE.Mesh(new THREE.CylinderGeometry(5, 4.2, 1.1, 18), M('#d2cbbd'));
+    basin.position.set(fx, 0.55, 0); G.add(basin);
+    const water = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.4, 0.2, 18), glow('#7ec8e3'));
+    water.position.set(fx, 1.12, 0); G.add(water);
+  }
+
+  const s = sign('CITTÀ DEL VATICANO — SAN PIETRO', '#b58d2d', 16, 1.7);
+  s.position.set(0, 4.2, 28); G.add(s);
+
+  addTramStop(G, 'RISORGIMENTO / SAN PIETRO', 'Tram 19', -18, 47, 0);
+  makeVehicle('#dfe6df', 20, 2.85, 'Tram 19', 16, 54, 'tram', 'x');
+  makeVehicle('#b71c1c', 12, 2.75, 'ATAC Bus 40', -28, 60, 'bus', 'x');
+
+  for (let j = 0; j < 22; j++) {
+    const p = createPerson(['#7b2d3a', '#26465e', '#44533a', '#333', '#d9a86c'][j % 5], false);
+    p.position.set(Math.random() * 68 - 34, 0, -18 + Math.random() * 52);
+    p.rotation.y = Math.random() * Math.PI * 2;
+    G.add(p);
+  }
+  msg('Vaticano (Piazza San Pietro): ammira la cupola, salta (Spazio) o guida il Tram 19 (E)!');
+}
+
+function buildCircoScene() {
+  const G = town, B = (w, h, d, c, X, y, z) => box(G, w, h, d, c, X, y, z);
+  skyDecor = addSkyDecor(G);
+  B(240, 0.2, 260, tex('#758a54', 18, 18), 0, -0.1, 0);
+  // Pista in terra battuta
+  B(48, 0.08, 170, '#c2ad82', 0, 0.03, -20);
+  B(240, 0.05, 16, '#33373d', 0, 0.02, 52);
+  for (const r of [-0.72, 0.72]) B(240, 0.08, 0.1, '#bbb', 0, 0.06, 52 + r);
+  const s = sign('CIRCO MASSIMO', '#1565c0', 14, 1.7);
+  s.position.set(0, 4.2, 34); G.add(s);
+  addTramStop(G, 'CIRCO MASSIMO', 'Tram 3', -12, 44, 0);
+  makeVehicle('#dfe6df', 20, 2.85, 'Tram 3', 14, 52, 'tram', 'x');
+  msg('Circo Massimo: esplora la pista antica o guida il Tram 3 (E)!');
+}
+
+function buildTramHubScene(label, linesTxt, tramLabel) {
+  const G = town, B = (w, h, d, c, X, y, z) => box(G, w, h, d, c, X, y, z);
+  skyDecor = addSkyDecor(G);
+  B(220, 0.2, 220, tex('#8c867a', 16, 16), 0, -0.1, 0);
+  B(220, 0.05, 18, '#363a40', 0, 0.02, 0);
+  for (const r of [-0.72, 0.72]) B(220, 0.08, 0.1, '#ccc', 0, 0.06, r);
+  // Palazzi romani storici
+  const cols = ['#c98a55', '#d9a86c', '#b5653f', '#e0c9a0'];
+  for (let X = -80; X <= 80; X += 22) {
+    for (const zSign of [-1, 1]) {
+      const h = 11 + Math.abs(X + zSign * 7) % 8;
+      B(16, h, 14, cols[Math.abs(X + zSign) % 4], X, h / 2, zSign * 30);
+    }
+  }
+  addTramStop(G, label, linesTxt, 0, -9, 0);
+  makeVehicle('#dfe6df', 20, 2.85, tramLabel, -14, 0, 'tram', 'x');
+  makeVehicle('#b71c1c', 12, 2.75, 'ATAC Bus', 18, 6, 'bus', 'x');
+  msg(label + ' (' + linesTxt + '): avvicinati al ' + tramLabel + ' o al Bus ATAC e premi E per guidare!');
+}
+
+function buildStreetSurface(forcedZone = '') {
+  if (town) scene.remove(town);
+  town = new THREE.Group();
+  cars = []; trains = []; skyDecor = null;
+  const n = names[wk];
+  zone = forcedZone || (n === 'Termini' ? 'termini' : '');
+  term = zone === 'termini';
+  town.position.set(org(), 0, -pos[wk]);
+  scene.add(town);
+
+  if (zone === 'termini') {
+    skyDecor = addSkyDecor(town);
+    buildTerminiSurface();
+    msg('Piazza dei Cinquecento (Termini): avvicinati a Bus ATAC, Tram o Cotral e premi E per guidare!');
+    return;
+  }
+  if (zone === 'colosseo') { buildColosseoScene(); return; }
+  if (zone === 'vaticano') { buildVaticanoScene(); return; }
+  if (zone === 'circo') { buildCircoScene(); return; }
+  if (zone === 'tram8') { buildTramHubScene('PIAZZA VENEZIA / ARENULA', 'Tram 8', 'Tram 8'); return; }
+  if (zone === 'tram3') { buildTramHubScene('OSTIENSE / PIRAMIDE', 'Tram 3', 'Tram 3'); return; }
+  if (zone === 'tram19') { buildTramHubScene('RISORGIMENTO / SAN PIETRO', 'Tram 19', 'Tram 19'); return; }
+  if (zone === 'tram5') { buildTramHubScene('PRENESTINA / TERMINI', 'Tram 5/14', 'Tram 5/14'); return; }
+
+  skyDecor = addSkyDecor(town);
+  box(town, 95, 0.2, 160, '#8d877b', 0, -0.1, 0);
+  box(town, 15, 0.05, 160, '#33363a', -10, 0.02, 0);
+  for (let z = -70; z < 75; z += 6) box(town, 0.16, 0.02, 2.6, '#eee', -10, 0.06, z);
+
+  const cols = ['#c98a55', '#d9a86c', '#b5653f', '#e0c9a0'];
+  for (let z = -64; z <= 64; z += 16) {
+    for (const X of [-30, 24]) {
+      const h = 9 + Math.abs(z + X) % 10;
+      box(town, 10, h, 14, cols[Math.abs(z / 16 + X | 0) % 4], X, h / 2, z);
+      for (let y = 2.5; y < h - 1; y += 3) for (let w = -4; w <= 4; w += 4)
+        box(town, 0.12, 1.5, 1.3, '#26333f', X + (X < 0 ? 5 : -5), y, z + w);
+    }
+  }
+  // Pini romani
+  for (let z = -48; z <= 48; z += 24) {
+    box(town, 0.45, 6.2, 0.45, '#5a4030', 14, 3.1, z);
+    const canopy = new THREE.Mesh(new THREE.SphereGeometry(3, 9, 6), M('#24441f'));
+    canopy.scale.y = 0.42; canopy.position.set(14, 6.5, z); town.add(canopy);
+  }
+
+  // Ingresso stazione Metro
+  for (const a of [-1.6, 1.6]) box(town, 0.15, 3, 0.15, '#444', 6 + a, 1.5, 8);
+  const m = sign('M  ' + n, '#c62828', 4.2, 0.85); m.position.set(6, 3.3, 8); town.add(m);
+  box(town, 3.2, 0.05, 3.2, '#111', 6, 0.03, 8);
+
+  // Mezzi guidabili
+  makeVehicle('#b71c1c', 12, 2.75, 'ATAC Bus', -6, 0, 'bus', 'z');
+  if (TRAM_ST.includes(n)) {
+    for (const a of [-0.72, 0.72]) box(town, 0.1, 0.08, 160, '#bbb', -13 + a, 0.08, 0);
+    makeVehicle('#dfe6df', 20, 2.85, 'Tram ATAC', -13, 18, 'tram', 'z');
+  }
+  if (COTRAL_ST.includes(n)) {
+    makeVehicle('#0d47a1', 12, 3.0, 'Cotral', 10, -14, 'cotral', 'z');
+  }
+  msg('Sei fuori (' + n + '): ' + cars.map(c => c.userData.label).join(', ') + '. Avvicinati e premi E per guidare!');
+}
+
+/* ==================== CONTROLLI, AZIONI & FISICA ==================== */
+function free(X, z) {
+  if (out && zone && zone !== 'termini') {
+    return Math.abs(X) < 95 && Math.abs(z) < 95;
+  }
+  if (out && term) {
+    return X > -92 && X < 92 && z > -140 && z < 84 &&
+      !trains.some(t => Math.abs(X - t.X) < 1.6 && z < t.g.position.z + 1 && z > t.g.position.z - 82);
+  }
+  if (out) return X > -24 && X < 19 && Math.abs(z) < 74;
+  const u = X * side();
+  if (u > 1.85 && u < (key === 'C' ? 8 : 5.9) && Math.abs(z) < 60) {
+    return !(key !== 'C' && Math.abs(u - 5.6) < 0.35 && [-38, -13, 12, 37].some(q => Math.abs(z - q) < 0.35));
+  }
+  for (let c = 0; c < 6; c++) if (u > -0.7 && u < 1.15 && Math.abs(z - (-46 + c * 18.2)) < 8.6) return true;
+  return u >= 1.1 && u <= 1.9 && DOORZ.some(d => Math.abs(z - d) < 0.6);
+}
+
+function goMetro(k) {
+  key = k; line = LINES[k]; names = line.s.split(',');
+  document.documentElement.style.setProperty('--l', line.c);
+  plan(false); build();
+  wk = Math.max(0, names.indexOf('Termini'));
+  x = stopX(wk); v = 0; lever = 0; doors = 0; i = Math.min(names.length - 1, wk + 1);
+  walk = true; out = false; term = false; ride = null; run = true;
+  me.visible = true; $('pad').style.display = 'flex';
+  px = side() * 3.5; pz = -20; yaw = head = 0;
+  msg('In banchina a Termini (' + lab(k) + '). Sali sul treno e premi E per guidare.');
+}
+
+function toggleWalk() {
+  if (!run) return;
+  if (!walk) {
+    const k = pos.findIndex((q, j) => Math.abs(x - stopX(j)) <= 8);
+    if (v > 0.15 || k < 0) { msg('Puoi scendere solo a treno fermo in stazione.'); return; }
+    walk = true; wk = k; out = false; ride = null; x = stopX(k); v = 0; lever = 0;
+    px = side() * 2.4; pz = -46; yaw = head = -side() * Math.PI / 2;
+    msg('A piedi: WASD per muoverti, Shift per correre. Vai al cartello USCITA (E) per andare in città.');
+  } else {
+    if (Math.abs(px) > 1.8) { msg('Avvicinati al treno per tornare in cabina.'); return; }
+    walk = false; msg('Di nuovo in cabina di guida.');
+  }
+  me.visible = walk;
+  $('pad').style.display = walk ? 'flex' : 'none';
+}
+
+function act() {
+  if (!run) return;
+  if (!walk) return toggleWalk();
+  if (ride) {
+    ride.userData.speed = 0;
+    const rx = ride.position.x, rz = ride.position.z;
+    const offYaw = ride.userData.yaw + Math.PI / 2;
+    px = rx + Math.sin(offYaw) * 2.6;
+    pz = rz + Math.cos(offYaw) * 2.6;
+    ride = null;
+    me.visible = true;
+    $('pad').style.display = 'flex';
+    return msg('Sei sceso dal mezzo.');
+  }
+  if (out) {
+    // Salire su un mezzo guidabile (Bus, Tram, Cotral)
+    const c = cars.find(c => Math.hypot(px - c.position.x, pz - c.position.z) < (c.userData.len * 0.55 + 2.5));
+    if (c) {
+      ride = c;
+      me.visible = false;
+      $('pad').style.display = 'flex';
+      return msg('Alla guida di ' + c.userData.label + '! W/S accelera-frena' + (c.userData.kind === 'tram' ? ' (su rotaie)' : ', A/D sterza') + '. E per scendere.');
+    }
+    if (term) {
+      for (const [k, X] of [['A', -20], ['B', 20]]) {
+        if (Math.hypot(px - X, pz - 24) < 3.6) return goMetro(k);
+      }
+    } else if (Math.hypot(px - 6, pz - 8) < 3.6) {
+      out = false; px = side() * 3.5; pz = -20;
+      return msg('Di nuovo in banchina.');
+    }
+    return msg('Avvicinati a un mezzo (Bus/Tram/Cotral) o all\'ingresso Metro M.');
+  }
+  if (px * side() > 1.9 && Math.abs(pz + 20) < 4) {
+    out = true; yaw = 0;
+    buildStreetSurface();
+    if (term) { px = 0; pz = 36; } else { px = 6; pz = 4; }
+    return;
+  }
+  toggleWalk();
+}
+
+function startMetro(k, rev) {
+  key = k; line = LINES[k]; names = line.s.split(',');
+  if (rev) names.reverse();
+  plan(rev);
+  document.documentElement.style.setProperty('--l', line.c);
+  audio(); build();
+  x = LEN / 2; v = 0; lever = 0; i = 1; doors = 0; score = 0; run = true;
+  $('menuWrap').style.display = 'none';
+  $('tpWrap').style.display = 'none';
+  msg('Treno ' + STOCK[key][0] + '. Dai trazione (W) per partire.');
+  announce();
+}
+
+function notch(d) {
+  if (!run || walk || ride) return;
+  if (doors > 0) { msg('Porte aperte: attendi la chiusura.'); return; }
+  lever = Math.max(-4, Math.min(3, lever + d));
+}
+
+function openDoors() {
+  if (!run || walk || ride || doors > 0) return;
+  const e = x - stopX(i);
+  if (v > 0.1) { msg('Ferma il treno prima di aprire.'); return; }
+  if (Math.abs(e) > 7) { msg(e < 0 ? 'Non sei al segnale: avanza.' : 'Hai superato il segnale.'); return; }
+  const p = Math.round(100 - Math.abs(e) * 10);
+  score += p; x = stopX(i); doors = 7; lever = -2;
+  msg('Porte aperte. Precisione ' + Math.abs(e).toFixed(1) + ' m, +' + p + ' punti');
+  say(names[i]);
+  tone(1000, 0, 0.15); tone(1250, 0.18, 0.15);
+}
+
+function nextStation() {
+  i++;
+  if (i >= names.length) {
+    run = false;
+    say('Capolinea. Tutti i passeggeri sono pregati di scendere.');
+    $('res').textContent = 'Capolinea raggiunto. Punteggio: ' + score + ' su ' + (names.length - 1) * 100 + '.';
+    $('menuWrap').style.display = 'flex';
+  } else announce();
+}
+
+function horn() {
+  tone(370, 0, 0.9, 'sawtooth', 0.15);
+  tone(466, 0, 0.9, 'sawtooth', 0.12);
+}
+
+function startOpenWorld(forcedZone = 'termini') {
+  key = 'B'; line = LINES.B; names = line.s.split(',');
+  plan(false);
+  document.documentElement.style.setProperty('--l', line.c);
+  audio(); build();
+  wk = Math.max(0, names.indexOf('Termini'));
+  x = stopX(wk); v = 0; lever = 0; i = Math.min(names.length - 1, wk + 1); doors = 0; score = 0;
+  run = true; walk = true; out = true; ride = null; py = 0; vy = 0; onGround = true;
+  me.visible = true; $('pad').style.display = 'flex';
+  buildStreetSurface(forcedZone);
+  if (forcedZone === 'termini') { px = -6; pz = 38; yaw = Math.PI; head = Math.PI; }
+  else if (forcedZone === 'colosseo') { px = 0; pz = 28; yaw = 0; head = 0; }
+  else if (forcedZone === 'vaticano') { px = 0; pz = 36; yaw = 0; head = 0; }
+  else if (forcedZone === 'circo') { px = 0; pz = 36; yaw = 0; head = 0; }
+  else { px = 0; pz = -14; yaw = Math.PI; head = Math.PI; }
+  $('menuWrap').style.display = 'none';
+  $('tpWrap').style.display = 'none';
+}
+
+function doJump() {
+  if (!run || !walk || ride || !onGround) return;
+  vy = 6.2;
+  onGround = false;
+  tone(220, 0, 0.08, 'triangle', 0.05);
+}
+
+function toggleTpMenu(force) {
+  const show = typeof force === 'boolean' ? force : $('tpWrap').style.display !== 'flex';
+  $('tpWrap').style.display = show ? 'flex' : 'none';
+}
+
+function teleportToZone(zId) {
+  if (!scene) { startOpenWorld(zId); return; }
+  run = true; walk = true; out = true; ride = null; py = 0; vy = 0; onGround = true;
+  me.visible = true; $('pad').style.display = 'flex';
+  $('menuWrap').style.display = 'none';
+  $('tpWrap').style.display = 'none';
+  buildStreetSurface(zId);
+  if (zId === 'termini') { px = -6; pz = 38; yaw = Math.PI; head = Math.PI; }
+  else if (zId === 'colosseo') { px = 0; pz = 28; yaw = 0; head = 0; }
+  else if (zId === 'vaticano') { px = 0; pz = 36; yaw = 0; head = 0; }
+  else if (zId === 'circo') { px = 0; pz = 36; yaw = 0; head = 0; }
+  else { px = 0; pz = -14; yaw = Math.PI; head = Math.PI; }
+  tone(520, 0, 0.14, 'sine', 0.07);
+  tone(780, 0.09, 0.18, 'sine', 0.06);
+}
+
+function populateTeleport() {
+  const addBtn = (container, title, sub, color, onClick) => {
+    const b = document.createElement('button');
+    b.className = 'tpBtn';
+    b.style.borderLeftColor = color;
+    b.innerHTML = `<strong>${title}</strong><small>${sub}</small>`;
+    b.onclick = onClick;
+    container.appendChild(b);
+  };
+  const lm = $('tpLandmarks');
+  addBtn(lm, 'Roma Termini', 'P.zza dei Cinquecento + Bus/Tram/Cotral', '#e53935', () => teleportToZone('termini'));
+  addBtn(lm, 'Colosseo', 'Anfiteatro Flavio + Tram 3', '#a66a3c', () => teleportToZone('colosseo'));
+  addBtn(lm, 'Vaticano', 'Piazza San Pietro + Cupola + Tram 19', '#c9a227', () => teleportToZone('vaticano'));
+  addBtn(lm, 'Circo Massimo', 'Pista antica + Tram 3', '#1565c0', () => teleportToZone('circo'));
+
+  const tr = $('tpTrams');
+  addBtn(tr, 'Tram 8', 'Piazza Venezia / Arenula', '#2e7d32', () => teleportToZone('tram8'));
+  addBtn(tr, 'Tram 3', 'Ostiense / Piramide', '#2e7d32', () => teleportToZone('tram3'));
+  addBtn(tr, 'Tram 19', 'Risorgimento / San Pietro', '#2e7d32', () => teleportToZone('tram19'));
+  addBtn(tr, 'Tram 5 / 14', 'Prenestina / Termini', '#2e7d32', () => teleportToZone('tram5'));
+
+  const mt = $('tpMetro');
+  for (const k in LINES) {
+    const stName = k === 'M' ? 'Porta San Paolo' : 'Termini / Capolinea';
+    addBtn(mt, lab(k), stName, LINES[k].c, () => { $('tpWrap').style.display = 'none'; startMetro(k, 0); });
+  }
+}
+populateTeleport();
+
+// Popola menu linee
+const lineList = $('lineList');
+for (const k in LINES) {
+  const arr = LINES[k].s.split(',');
+  for (const rev of [0, 1]) {
+    const b = document.createElement('button');
+    b.className = 'lineBtn';
+    b.style.borderLeftColor = LINES[k].c;
+    const dirName = rev ? arr[0] : arr[arr.length - 1];
+    b.innerHTML = `<div><strong>${lab(k)} → ${dirName}</strong><small>${arr.length} fermate · ${STOCK[k][0]}${k === 'C' ? ' · Porte di banchina' : ''}</small></div><span>▶</span>`;
+    b.onclick = () => startMetro(k, rev);
+    lineList.appendChild(b);
+  }
+}
+$('openWorldBtn').onclick = () => startOpenWorld('termini');
+
+/* ==================== EVENTI UI & INPUT ==================== */
+$('up').onclick = () => ride ? (ride.userData.speed += 3) : notch(1);
+$('dn').onclick = () => ride ? (ride.userData.speed -= 3) : notch(-1);
+$('door').onclick = openDoors;
+$('jump').onclick = doJump;
+$('walk').onclick = act;
+$('tpBtn').onclick = () => toggleTpMenu();
+$('tpClose').onclick = () => toggleTpMenu(false);
+$('horn').onclick = horn;
+$('cam').onclick = () => ext = !ext;
+$('run').onclick = () => { sprint = !sprint; $('run').textContent = sprint ? 'Corsa: sì' : 'Corsa: no'; $('run').classList.toggle('active', sprint); };
+$('back').onclick = () => { run = false; $('menuWrap').style.display = 'flex'; };
+
+canvas.onpointerdown = e => { drag = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); };
+canvas.onpointerup = canvas.onpointercancel = () => drag = null;
+canvas.onpointermove = e => {
+  if (!drag) return;
+  yaw -= (e.clientX - drag[0]) * 0.006;
+  pitch = Math.max(-0.2, Math.min(1.2, pitch + (e.clientY - drag[1]) * 0.004));
+  drag = [e.clientX, e.clientY];
+};
+canvas.onwheel = e => { zoom = Math.max(1.8, Math.min(12, zoom + e.deltaY * 0.004)); };
+
+for (const b of $('pad').children) {
+  const k = b.dataset.k;
+  b.onpointerdown = e => { e.preventDefault(); held[k] = 1; };
+  b.onpointerup = b.onpointerleave = b.onpointercancel = () => held[k] = 0;
+}
+
+window.onblur = () => { for (const k in held) held[k] = 0; };
+window.onkeyup = e => { held[e.key.toLowerCase()] = 0; };
+window.onkeydown = e => {
+  const k = e.key.toLowerCase();
+  if (k === 't') { toggleTpMenu(); return; }
+  if (k === 'e') { act(); return; }
+  if (k === 'h') { horn(); return; }
+  if (k === 'c') { ext = !ext; return; }
+  if (walk && !ride && k === ' ') { e.preventDefault(); doJump(); return; }
+  if (walk || ride) { held[k] = 1; if (['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k)) e.preventDefault(); return; }
+  if (k === 'w' || k === 'arrowup') { notch(1); e.preventDefault(); }
+  else if (k === 's' || k === 'arrowdown') { notch(-1); e.preventDefault(); }
+  else if (k === ' ') { e.preventDefault(); openDoors(); }
+};
+
+/* ==================== MINIMAPPA ==================== */
+function drawMap() {
+  const c = $('map'), g = c.getContext('2d');
+  if (!names.length) return;
+  g.clearRect(0, 0, 360, 500);
+  g.fillStyle = 'rgba(12,16,24,0.92)';
+  g.fillRect(0, 0, 360, 500);
+  g.font = '700 18px Overpass, Arial, sans-serif';
+  g.textAlign = 'left';
+
+  const dot = (X, Y, col, txt, r = 7) => {
+    g.fillStyle = col; g.beginPath(); g.arc(X, Y, r, 0, Math.PI * 2); g.fill();
+    if (txt) { g.fillStyle = '#fff'; g.fillText(txt, X + 12, Y + 6); }
+  };
+
+  if (!walk && !ride) {
+    g.fillStyle = line.c;
+    g.fillRect(34, 24, 10, 452);
+    let cur = 0;
+    while (cur < pos.length - 1 && x > stopX(cur) + 2) cur++;
+    const a = Math.max(0, Math.min(names.length - 9, cur - 4));
+    const Y = j => 44 + (j - a) * 48;
+    for (let j = a; j < Math.min(names.length, a + 9); j++) {
+      dot(39, Y(j), '#fff', names[j].slice(0, 22), j === cur ? 10 : 6.5);
+    }
+    const q = cur ? Math.max(0, Math.min(1, (x - stopX(cur - 1)) / (pos[cur] - pos[cur - 1]))) : 1;
+    dot(39, cur ? Y(cur - 1) + q * 48 : Y(0), '#ffd54a', '', 9);
+    return;
+  }
+
+  const sc = term && out ? 1.65 : out ? 3.0 : 3.6;
+  const cx = 180, cz = term && out ? 310 : 250;
+  const P = (X, Z) => [cx + X * sc, cz + Z * sc];
+  const rect = (X, Z, w, h, col) => { g.fillStyle = col; g.fillRect(...P(X, Z), w * sc, h * sc); };
+
+  if (out && term) {
+    for (const t of trains) rect(t.X - 1.4, t.g.position.z - 80, 2.8, 80, '#c1121f');
+    rect(-68, 9.5, 136, 7, '#d8d1c0');
+    rect(-95, 42, 190, 28, '#3f434a');
+    dot(...P(-20, 24), LINES.A.c, 'MA');
+    dot(...P(20, 24), LINES.B.c, 'MB');
+  } else if (out) {
+    rect(-17.5, -75, 15, 150, '#33363a');
+    dot(...P(6, 8), '#c62828', 'Metro M');
+  } else {
+    rect(side() > 0 ? 1.8 : -8, -60, side() > 0 ? 4.2 : 6.2, 120, '#8d8a83');
+    rect(-1.4, -55, 2.8, 110, line.c);
+    dot(...P(side() * 5, -20), '#2e9e4f', 'Uscita');
+  }
+
+  for (const vObj of out ? cars : []) {
+    const col = vObj.userData.kind === 'tram' ? '#66bb6a' : vObj.userData.kind === 'cotral' ? '#42a5f5' : '#ef5350';
+    dot(...P(vObj.position.x, vObj.position.z), col, vObj.userData.kind.toUpperCase(), 6.5);
+  }
+  const pxCur = ride ? ride.position.x : px;
+  const pzCur = ride ? ride.position.z : pz;
+  dot(...P(pxCur, pzCur), '#ffd54a', ride ? 'TU (' + ride.userData.kind.toUpperCase() + ')' : 'TU', 8.5);
+  g.fillStyle = '#fff';
+  g.fillText(out && term ? 'Roma Termini' : (names[wk] || 'Roma'), 12, 26);
+}
+
+/* ==================== GAME LOOP ==================== */
+let last = 0;
+function loop(t) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, (t - last) / 1000 || 0.016);
+  last = t;
+  if (!scene) return;
+
+  // Fisica treno metro
+  let a = lever > 0 ? lever * 0.42 * (1 - v / 30) : lever * 0.4;
+  if (v > 0) a -= 0.02 + v * v * 0.0001;
+  if (run && !walk && !ride) {
+    v = Math.max(0, Math.min(22.2, v + a * dt));
+    x += v * dt;
+  }
+
+  // Gestione porte metro
+  if (doors > 0) {
+    const before = doors;
+    doors -= dt;
+    if (before > 2 && doors <= 2) for (let k = 0; k < 6; k++) tone(1500, k * 0.25, 0.12);
+    if (doors <= 0) {
+      doors = 0; lever = 0; msg('Porte chiuse. Puoi ripartire!');
+      nextStation();
+      if (!run) return;
+    }
+  } else if (run && !walk && !ride && x - stopX(i) > 42) {
+    score -= 50; msg(names[i] + ' saltata: -50 pt'); nextStation();
+  }
+
+  const openAmt = walk ? 1 : Math.max(0, Math.min(1, doors - 1, 7 - doors));
+  const dk = walk ? wk : i;
+  const opening = walk || doors > 0;
+  // Movimento a piedi del personaggio realistico + Salto
+  if (walk && !ride) {
+    const f = (held.w || held.arrowup ? 1 : 0) - (held.s || held.arrowdown ? 1 : 0);
+    const q = (held.d || held.arrowright ? 1 : 0) - (held.a || held.arrowleft ? 1 : 0);
+    const dx = -Math.sin(yaw) * f + Math.cos(yaw) * q;
+    const dz = -Math.cos(yaw) * f - Math.sin(yaw) * q;
+    const len = Math.hypot(dx, dz);
+    const isSprinting = !!(held.shift || sprint);
+    if (len > 0.01) {
+      const sp = (out ? 4.8 : 3.2) * (isSprinting ? 2.15 : 1) * dt / len;
+      const nx = px + dx * sp, nz = pz + dz * sp;
+      if (free(nx, pz)) px = nx;
+      if (free(px, nz)) pz = nz;
+      head = Math.atan2(-dx, -dz);
+      phase += dt * (isSprinting ? 14 : 8.5);
+    }
+    // Fisica salto e gravità
+    if (!onGround || vy !== 0) {
+      vy -= 17.5 * dt;
+      py += vy * dt;
+      if (py <= 0) { py = 0; vy = 0; onGround = true; }
+    }
+    animatePerson(me, phase, len > 0.01, isSprinting, t / 1000, !onGround);
+    me.position.set(org() + px, (out ? 0 : 1.1) + py, -pos[wk] + pz);
+    me.rotation.y = head;
+  }
+
+  // Guida Open World (Bus ATAC, Tram, Cotral)
+  if (ride) {
+    const ud = ride.userData;
+    const throttle = (held.w || held.arrowup ? 1 : 0) - (held.s || held.arrowdown ? 1 : 0);
+    const steerIn = (held.a || held.arrowleft ? 1 : 0) - (held.d || held.arrowright ? 1 : 0);
+    const maxSpd = ud.kind === 'tram' ? 14 : 18;
+    ud.speed += throttle * 9 * dt;
+    if (!throttle) ud.speed *= Math.pow(0.25, dt);
+    ud.speed = Math.max(-7, Math.min(maxSpd, ud.speed));
+
+    if (ud.kind === 'tram') {
+      if (ud.ax === 'x') ride.position.x = Math.max(-84, Math.min(84, ride.position.x + ud.speed * dt));
+      else ride.position.z = Math.max(-70, Math.min(70, ride.position.z + ud.speed * dt));
+    } else {
+      if (Math.abs(ud.speed) > 0.2) {
+        ud.yaw += steerIn * 1.65 * dt * Math.sign(ud.speed);
+      }
+      ride.rotation.y = ud.yaw;
+      ride.position.x += Math.sin(ud.yaw) * ud.speed * dt;
+      ride.position.z += Math.cos(ud.yaw) * ud.speed * dt;
+      if (term) {
+        ride.position.x = Math.max(-88, Math.min(88, ride.position.x));
+        ride.position.z = Math.max(36, Math.min(76, ride.position.z));
+      } else {
+        ride.position.x = Math.max(-22, Math.min(18, ride.position.x));
+        ride.position.z = Math.max(-70, Math.min(70, ride.position.z));
+      }
+    }
+    px = ride.position.x; pz = ride.position.z;
+  }
+
+  // Aggiorna treno, galleria e cielo
+  train.position.z = -x;
+  train.visible = ext || walk;
+  const openSky = out || isOpen(cam.position.z * -1);
+  const skyCol = openSky ? '#8dbce6' : '#05070a';
+  scene.background.set(skyCol);
+  scene.fog.color.set(skyCol);
+  lamp.position.set(0, 2.5, -x - 14);
+  other.position.z = -(x + 600 - ((x * 2 + t * 0.012) % 900)) - 110;
+
+  const base = Math.floor(x / 20) * 20;
+  segs.forEach((g, k) => {
+    const s = base + (k - 6) * 20;
+    g.position.z = -s;
+    g.visible = !pos.some(q => Math.abs(q - s) <= LEN / 2 + 10);
+    const o = isOpen(s);
+    g.userData.o.visible = o;
+    g.userData.t.visible = !o;
+  });
+
+  // Camera
+  if (walk && !ride) {
+    $('cab').style.display = 'none';
+    const tx = org() + px, tz = -pos[wk] + pz, ty = (out ? 0 : 1.1) + py + 1.35;
+    let cx = tx + Math.sin(yaw) * Math.cos(pitch) * zoom;
+    let cy = ty + Math.sin(pitch) * zoom;
+    let cz = tz + Math.cos(yaw) * Math.cos(pitch) * zoom;
+    if (!out) {
+      const u = px * side(), inTrain = Math.abs(u) < 1.25;
+      cx = inTrain ? Math.max(-1.15, Math.min(1.15, cx)) : side() * Math.max(1.5, Math.min(key === 'C' ? 11 : 6, cx * side()));
+      cy = Math.max(1.5, Math.min(inTrain ? 3.3 : 5.2, cy));
+    } else cy = Math.max(0.6, cy);
+    cam.position.set(cx, cy, cz);
+    cam.lookAt(tx, ty, tz);
+  } else if (ride) {
+    $('cab').style.display = 'none';
+    const ox2 = org(), tx = ox2 + ride.position.x, tz = -pos[wk] + ride.position.z, ty = 2.0;
+    const dist = ext ? 13 : 9.5;
+    const ry = ext ? yaw : ride.userData.yaw + Math.PI;
+    cam.position.set(tx + Math.sin(ry) * dist, ty + 3.2 + pitch * 2, tz + Math.cos(ry) * dist);
+    cam.lookAt(tx, ty, tz);
+  } else if (ext) {
+    $('cab').style.display = 'none';
+    cam.position.set(Math.max(-6, Math.min(4, Math.sin(yaw) * 6 + 2.5)), 4.0 + pitch * 2 - 0.4, -x + 28);
+    cam.lookAt(0, 1.8, -x - 6);
+  } else {
+    $('cab').style.display = run ? 'block' : 'none';
+    $('cab').className = key === 'C' ? 'auto' : '';
+    $('needle').style.transform = 'rotate(' + (v * 3.6 * 2.4 - 120) + 'deg)';
+    cam.position.set(0, 2.5 + Math.sin(x * 1.7) * 0.006 * Math.min(v, 8) / 8, -x - 0.3);
+    cam.lookAt(0, 2.2, -x - 30);
+  }
+
+  // Audio sintetizzato
+  if (A) {
+    const spdVal = ride ? Math.abs(ride.userData.speed) : (run ? v : 0);
+    const r = spdVal / 22, n = A.currentTime;
+    motor.frequency.setTargetAtTime(spdVal < 6 ? 110 + spdVal * 55 : 120 + spdVal * 14, n, 0.05);
+    mg.gain.setTargetAtTime(run && spdVal > 0.2 ? 0.022 : 0.004 * r, n, 0.1);
+    ng.gain.setTargetAtTime(r * (openSky ? 0.25 : 0.6), n, 0.1);
+    m2.frequency.setTargetAtTime(spdVal < 8 ? 300 + Math.floor(spdVal / 2) * 130 : 420 + spdVal * 30, n, 0.02);
+    g2.gain.setTargetAtTime(!ride && run && lever && v > 0.2 && v < 14 ? 0.018 : 0, n, 0.08);
+    sq[1].gain.setTargetAtTime(!ride && run && lever < 0 && v > 0.3 && v < 5 ? 0.022 : 0, n, 0.08);
+    clk += spdVal * dt;
+    if (run && !out && clk > 18) { clk = 0; tone(90, 0, 0.07, 'triangle', 0.22); tone(80, 0.11, 0.07, 'triangle', 0.2); }
+  }
+
+  // Aggiorna HUD
+  if (ride) {
+    $('badge').textContent = 'GUIDA ' + ride.userData.kind.toUpperCase();
+    $('next').textContent = ride.userData.label;
+    $('info').textContent = 'Roma Open World · Premi E per scendere';
+    $('spd').textContent = Math.round(Math.abs(ride.userData.speed) * 3.6) + ' km/h';
+  } else if (walk) {
+    $('badge').textContent = out ? 'OPEN WORLD' : 'STAZIONE';
+    $('next').textContent = out && term ? 'Roma Termini — P.zza dei Cinquecento' : (names[wk] || 'Stazione');
+    $('info').textContent = out ? 'Avvicinati a Bus, Tram, Cotral o Metro (E)' : 'Cammina in banchina o esci in città (E)';
+    $('spd').textContent = (sprint || held.shift ? 'CORSA' : 'A PIEDI');
+  } else {
+    $('badge').textContent = lab(key).toUpperCase();
+    if (i < names.length) {
+      const d = stopX(i) - x, lim = Math.min(80, Math.round(Math.sqrt(Math.max(0, d)) * 3.3));
+      $('next').textContent = (key === 'M' ? 'Metromare' : key) + '  ·  ' + names[i];
+      const th = THEME[base2() + ':' + names[i]];
+      $('info').textContent = (d >= 0 ? Math.round(d) + ' m allo STOP' : 'Oltre di ' + (-d).toFixed(0) + ' m') + ' · Consigliata ' + lim + ' km/h · Punti ' + score + (th ? ' · ' + th[3] : '');
+    }
+    $('spd').textContent = Math.round(v * 3.6) + ' km/h ' + (lever > 0 ? 'T' + lever : lever < 0 ? 'F' + -lever : 'N');
+  }
+
+  drawMap();
+  R.render(scene, cam);
+}
+
+window.addEventListener('load', () => {
+  requestAnimationFrame(loop);
+});
+})();
+</script>
+</body>
+</html>
